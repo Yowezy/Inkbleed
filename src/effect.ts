@@ -705,17 +705,60 @@ export function render(W: number, H: number, comparing: boolean): HTMLCanvasElem
 
 
 /* ---------------- export: PNG / JPG / true-vector SVG ----------------
-   SVG is traced, not embedded: marching squares over the ink alpha mask
-   at export resolution, one compound <path> per alpha level (faint halo
-   through dense core, stacked with fill-opacity so density variation
-   survives), contours simplified with Douglas-Peucker. */
-const SVG_LEVELS: SvgLevel[] = [
-  { t:26,  o:0.190 }, { t:71,  o:0.235 }, { t:122, o:0.323 },
-  { t:173, o:0.452 }, { t:219, o:0.696 }
-];
-const SVG_COLOUR_LEVELS: SvgLevel[] = [
-  { t:38, o:0.300 }, { t:115, o:0.429 }, { t:191, o:0.750 }
-];
+   SVG is traced, not embedded: marching squares over a lightly blurred
+   ink alpha mask at export resolution, one compound <path> per alpha
+   level (faint halo through dense core, stacked with fill-opacity so
+   density variation survives). Contours are simplified gently and then
+   emitted as smooth cubic Beziers, so edges stay curved instead of
+   faceting into straight polygon segments when scaled in Figma. */
+/* Build stacked alpha levels: each level's fill-opacity is the increment
+   needed for the stack to reach its cumulative density target. More,
+   finer levels than a 5-step posterise keep the bleed gradient smooth. */
+function stackedLevels(thresholds: number[], cumulative: number[]): SvgLevel[]{
+  var levels: SvgLevel[] = [], reached=0;
+  thresholds.forEach(function(t,index){
+    var target=cumulative[index];
+    var increment=1-(1-target)/(1-reached);
+    levels.push({ t:t, o:Math.round(increment*1000)/1000 });
+    reached=target;
+  });
+  return levels;
+}
+const SVG_LEVELS: SvgLevel[] = stackedLevels(
+  [18, 45, 76, 108, 140, 172, 203, 230],
+  [0.14, 0.24, 0.35, 0.47, 0.59, 0.71, 0.83, 0.94]
+);
+const SVG_COLOUR_LEVELS: SvgLevel[] = stackedLevels(
+  [30, 76, 122, 168, 212],
+  [0.22, 0.40, 0.58, 0.76, 0.92]
+);
+
+/* Separable [1,2,1]/4 blur, two passes. Marching squares over the raw
+   mask inherits the pixel staircase; blurring first rounds the iso-lines
+   without visibly changing the ink shape. */
+function blurField(values: Uint8Array, W: number, H: number): Uint8Array{
+  var current=values;
+  for(var pass=0;pass<2;pass++){
+    var horizontal=new Uint8Array(W*H), out=new Uint8Array(W*H), x, y, i;
+    for(y=0;y<H;y++){
+      var row=y*W;
+      for(x=0;x<W;x++){
+        var left=current[row+Math.max(0,x-1)], centre=current[row+x];
+        var right=current[row+Math.min(W-1,x+1)];
+        horizontal[row+x]=(left+2*centre+right+2)>>2;
+      }
+    }
+    for(y=0;y<H;y++){
+      var rowUp=Math.max(0,y-1)*W, rowMid=y*W, rowDown=Math.min(H-1,y+1)*W;
+      for(x=0;x<W;x++){
+        i=rowMid+x;
+        out[i]=(horizontal[rowUp+x]+2*horizontal[i]+horizontal[rowDown+x]+2)>>2;
+      }
+    }
+    current=out;
+  }
+  return current;
+}
 
 function simplifyClosed(points: number[][], tolerance: number): number[][]{
   if(points.length<4) return points;
@@ -834,7 +877,7 @@ function traceField(values: Uint8Array, W: number, H: number, levels: SvgLevel[]
     }
   }
 
-  var minArea=Math.max(3,Math.pow(W/1080,2)*5);
+  var minArea=Math.max(2,Math.pow(W/1080,2)*2);
   return levelData.map(function(data){
     var segCount=data.a.length, contours: number[][][] = [];
     if(!segCount) return contours;
@@ -886,16 +929,54 @@ function traceField(values: Uint8Array, W: number, H: number, levels: SvgLevel[]
   });
 }
 
-function contoursToPath(contours: number[][][], scaleX: number, scaleY: number, precision: number): string{
+/* Emit contours as closed Catmull-Rom splines converted to cubic
+   Beziers. Straight segments between simplified points are what made
+   scaled exports look faceted; the spline passes through every traced
+   point while curving between them. Control-point reach is clamped to
+   half the segment length so short segments cannot overshoot into
+   loops, and genuinely sharp corners (tight turns in the traced ink)
+   keep a straight join instead of being rounded away. */
+function contoursToPath(contours: number[][][], scaleX: number, scaleY: number): string{
   function fmt(v: number): string{
-    var n=precision===0 ? Math.round(v) : Math.round(v*10)/10;
+    var n=Math.round(v*10)/10;
     return String(n===0?0:n);
   }
   var parts: string[] = [];
   contours.forEach(function(contour){
-    contour.forEach(function(pt,index){
-      parts.push((index===0?"M":"")+fmt(pt[0]*scaleX)+" "+fmt(pt[1]*scaleY));
-    });
+    var count=contour.length;
+    if(count<3) return;
+    var pts=contour.map(function(pt){ return [pt[0]*scaleX, pt[1]*scaleY]; });
+    parts.push("M"+fmt(pts[0][0])+" "+fmt(pts[0][1]));
+    for(var i=0;i<count;i++){
+      var p0=pts[(i-1+count)%count], p1=pts[i];
+      var p2=pts[(i+1)%count], p3=pts[(i+2)%count];
+      var segX=p2[0]-p1[0], segY=p2[1]-p1[1];
+      var segLen=Math.sqrt(segX*segX+segY*segY);
+      if(segLen<0.01) continue;
+      /* turn angle at p1: keep sharp ink corners sharp */
+      var inX=p1[0]-p0[0], inY=p1[1]-p0[1];
+      var inLen=Math.sqrt(inX*inX+inY*inY);
+      var sharp=inLen>0.01 &&
+        (inX*segX+inY*segY)/(inLen*segLen)<0.25;
+      if(sharp){
+        parts.push("L"+fmt(p2[0])+" "+fmt(p2[1]));
+        continue;
+      }
+      var c1x=p1[0]+(p2[0]-p0[0])/6, c1y=p1[1]+(p2[1]-p0[1])/6;
+      var c2x=p2[0]-(p3[0]-p1[0])/6, c2y=p2[1]-(p3[1]-p1[1])/6;
+      var reach1=Math.sqrt((c1x-p1[0])*(c1x-p1[0])+(c1y-p1[1])*(c1y-p1[1]));
+      if(reach1>segLen/2){
+        var f1=(segLen/2)/reach1;
+        c1x=p1[0]+(c1x-p1[0])*f1; c1y=p1[1]+(c1y-p1[1])*f1;
+      }
+      var reach2=Math.sqrt((c2x-p2[0])*(c2x-p2[0])+(c2y-p2[1])*(c2y-p2[1]));
+      if(reach2>segLen/2){
+        var f2=(segLen/2)/reach2;
+        c2x=p2[0]+(c2x-p2[0])*f2; c2y=p2[1]+(c2y-p2[1])*f2;
+      }
+      parts.push("C"+fmt(c1x)+" "+fmt(c1y)+" "+fmt(c2x)+" "+fmt(c2y)+
+        " "+fmt(p2[0])+" "+fmt(p2[1]));
+    }
     parts.push("Z");
   });
   return parts.join(" ");
@@ -960,8 +1041,8 @@ function generateSvgExport(ed: Dims): ExportResult{
   /* trace at export resolution; only gigantic exports trace a reduced
      mask and scale the coordinates back up (the paths stay vector) */
   var traceCv=cv;
-  if(cv.width*cv.height>9000000){
-    var factor=Math.sqrt((cv.width*cv.height)/9000000);
+  if(cv.width*cv.height>14000000){
+    var factor=Math.sqrt((cv.width*cv.height)/14000000);
     traceCv=document.createElement("canvas");
     traceCv.width=Math.max(1,Math.round(cv.width/factor));
     traceCv.height=Math.max(1,Math.round(cv.height/factor));
@@ -974,20 +1055,21 @@ function generateSvgExport(ed: Dims): ExportResult{
   var alpha=new Uint8Array(W*H), i;
   for(i=0;i<W*H;i++) alpha[i]=data[i*4+3];
 
-  var tolerance=clamp(W/1100,1.1,3);
-  var precision=tolerance>=1.5?0:1;
+  /* gentle simplification only: aggressive tolerance plus integer
+     coordinates was the faceting seen when scaling in Figma */
+  var tolerance=clamp(W/2600,0.4,1.0);
   var scaleX=ed.w/W, scaleY=ed.h/H;
   var paths: string[] = [], contourCount=0, notes: string[] = [];
   var keepColour=state.mode==="art" && $("keepColour").checked;
 
   function addTraced(values: Uint8Array, levels: SvgLevel[], fill: string): void{
-    var traced=traceField(values,W,H,levels,tolerance);
+    var traced=traceField(blurField(values,W,H),W,H,levels,tolerance);
     traced.forEach(function(contours,levelIndex){
       if(!contours.length) return;
       contourCount+=contours.length;
       paths.push('<path fill="'+fill+'" fill-opacity="'+levels[levelIndex].o+
         '" fill-rule="evenodd" d="'+
-        contoursToPath(contours,scaleX,scaleY,precision)+'"/>');
+        contoursToPath(contours,scaleX,scaleY)+'"/>');
     });
   }
 
