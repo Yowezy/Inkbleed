@@ -2,8 +2,7 @@
  * The ink-bleed rendering pipeline: seeded noise fields, Markdown source
  * layout, the print composite, and PNG/JPG/SVG export generation.
  *
- * The rendering maths is carried over unchanged from the original
- * single-file tool, including every response curve and cache.
+ * Includes every response curve and cache used by the print effect.
  */
 import { $, clamp, effectiveDir, exportDims, hexToRgb, num, state } from "./state";
 import type {

@@ -2,8 +2,8 @@
  * Application state, static catalogues (examples, fonts, canvas presets,
  * effect presets, swatches) and small shared helpers.
  *
- * Control values themselves live in the DOM, exactly as in the original
- * single-file tool; `state` only holds what has no control of its own.
+ * Control values themselves live in the DOM; `state` only holds what
+ * has no control of its own.
  */
 import type {
   AppState, Dims, Direction, EffectValues, Example, FontDef, Rgb,

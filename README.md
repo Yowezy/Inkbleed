@@ -57,14 +57,14 @@ npm run preview # serve the production build locally
 
 ## Project structure
 
-TypeScript + Vite, no framework. This is a faithful rewrite of the original
-single-file tool (kept at `original/index.html` for comparison): same look,
-same defaults, same control ids, same rendering maths.
+TypeScript + Vite, no framework. The interface follows the shadcn/ui
+design system (semantic tokens and component styles in vanilla CSS) with
+official Lucide icons, each paired with a visible text label.
 
 | File | Contents |
 | --- | --- |
 | `index.html` | Markup shell — every panel and control |
-| `src/style.css` | All styling (verbatim from the original) |
+| `src/style.css` | shadcn/ui design tokens and component styles (vanilla CSS) |
 | `src/types.ts` | Shared types |
 | `src/state.ts` | App state, examples/fonts/presets/swatches, helpers |
 | `src/effect.ts` | Rendering pipeline: seeded noise, Markdown layout, print composite, PNG/JPG/SVG export generation |

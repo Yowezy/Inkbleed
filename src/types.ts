@@ -155,7 +155,7 @@ export interface ExportResult {
   note?: string;
 }
 
-/** Verification handle exposed on window, as in the original single file. */
+/** Verification handle exposed on window for automated checks. */
 export interface InkLabHandle {
   render: (w?: number, h?: number) => HTMLCanvasElement;
   loadArtworkFile: (file: File | undefined) => Promise<boolean>;

@@ -4,7 +4,6 @@
  * artwork/texture uploads, export panel, section collapse, zoom/pan,
  * clipboard copy, undo/redo, custom presets and boot.
  *
- * Control ids, defaults and behaviour match the original single file.
  */
 import {
   clearTextureCache, dispCache, formatBytes, generateExport, grainCache,
@@ -14,6 +13,9 @@ import {
   $, DEFAULTS, DEFAULT_TEXT, EFFECT_IDS, EXAMPLES, FONTS,
   PRESETS, SWATCHES, canvasDims, num, effectiveDir, exportDims, state,
 } from "./state";
+import createElement from "lucide/dist/esm/createElement.mjs";
+import Moon from "lucide/dist/esm/icons/moon.mjs";
+import Sun from "lucide/dist/esm/icons/sun.mjs";
 import type {
   Align, BgMode, DirMode, EffectValues, ExportFormat, FontDef, Layout, Mode,
   TexImage,
@@ -321,7 +323,10 @@ export function initUi(): void {
 
   $("themeBtn").addEventListener("click",function(this: HTMLButtonElement){
     var dark=document.body.classList.toggle("dark");
-    this.innerHTML=dark?'<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>':'<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13.5A8.5 8.5 0 1 1 10.5 4a7 7 0 0 0 9.5 9.5Z"/></svg>';
+    const themeIcon = createElement(dark ? Sun : Moon, { class: "ic", "aria-hidden": "true" });
+    const themeLabel = document.createElement("span");
+    themeLabel.textContent = dark ? "Light" : "Dark";
+    this.replaceChildren(themeIcon, themeLabel);
     this.title=dark?"Light theme":"Dark theme";
     this.setAttribute("data-tip",this.title);
     this.setAttribute("aria-label",dark?"Switch to light theme":"Switch to dark theme");
