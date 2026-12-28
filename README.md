@@ -1,4 +1,4 @@
-![Inkbleed — print like a worn photocopy](docs/banner.svg)
+![Inkbleed — make type bleed](docs/banner.svg)
 
 # Inkbleed
 
@@ -6,8 +6,8 @@
 spreading into paper: a worn photocopy / stamped-print effect you tune live
 and export as PNG, JPG or true-vector SVG.
 
-The banner above is a real render from the tool's own effect pipeline
-(default Classic bleed preset, seed 4173).
+The banner above was made with the tool itself: blue ink on grey paper,
+Archivo ExtraBold, centered layout, seed 7953.
 
 ## Features
 
