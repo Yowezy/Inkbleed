@@ -617,8 +617,15 @@ export function render(W: number, H: number, comparing: boolean): HTMLCanvasElem
   var threshold=(0.58-0.513*Math.pow(spread/100,1.6))*
     (softRaw>3.4?Math.pow(3.4/softRaw,0.18):1);
   var edge=Math.min(0.14,threshold*0.55);
-  var roughAmp=Math.max(0,rough*fibreEdge+
-    0.18*Math.max(0,Math.pow(fibreRaw/55,1.2)-1))*0.13*0.885;
+  /* Edge roughness was wired but nearly invisible: the old 0.115
+     coefficient moved the ink threshold by only ~0.009 (1 std of the
+     fibre field) at the 38% default and ~0.037 at 100%, against a
+     0.28-wide edge ramp. The roughness term now carries a 0.34
+     coefficient (~3x), so 38% reads as a tasteful ragged edge and
+     100% is unmistakable, while the separate fibre contribution
+     keeps its original weight. */
+  var roughAmp=Math.max(0,rough*fibreEdge*0.34+
+    0.18*Math.max(0,Math.pow(fibreRaw/55,1.2)-1)*0.13*0.885);
   var dustP1=0.0012*Math.pow(dustRaw/40,1.6), dustP2=0.00045*Math.pow(dustRaw/40,1.6);
 
   var outCv=document.createElement("canvas"); outCv.width=W; outCv.height=H;
