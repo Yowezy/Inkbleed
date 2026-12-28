@@ -286,7 +286,7 @@ export function initUi(): void {
     });
     $("canvasSelect").value="post"; $("customSize").hidden=true;
     $("customW").value="1080"; $("customH").value="1350";
-    $("exportScale").value="2";
+    $("exportScale").value="1";
     $("keepColour").checked=false; $("invertArt").checked=false;
     clearTexture("paper"); clearTexture("grunge");
     state.artwork=null; state.artworkName="";

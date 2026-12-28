@@ -15,6 +15,18 @@ export function clearTextureCache(): void {
   texCache = {};
 }
 
+/** Drop every size-keyed render cache. Called around large exports so
+ *  preview fields and export fields never coexist, and export-size
+ *  fields are not retained afterwards. */
+export function clearRenderCaches(): void {
+  noiseCache={ key:"", fields:null };
+  dispCache={ key:"", dx:null, dy:null };
+  grainCache={ key:"", data:null };
+  texCache={};
+  sourceCache={ key:"", alpha:new Float32Array(0), data:new Float32Array(0), keepColour:false, glyph:72 };
+  inkCache={ key:"", alpha:null, halo:null, colour:null };
+}
+
 /* ---------------- seeded noise fields ---------------- */
 const GRAD_X: number[] =[1,-1,0,0,0.7071,-0.7071,0.7071,-0.7071];
 const GRAD_Y: number[] =[0,0,1,-1,0.7071,0.7071,-0.7071,-0.7071];
@@ -133,14 +145,17 @@ function sampleField(arr: F32, i00: number, tx: number, ty: number, gw: number):
   var bottom=arr[i00+gw]+(arr[i00+gw+1]-arr[i00+gw])*tx;
   return top+(bottom-top)*ty;
 }
-export let grainCache: { key: string; data: F32 | null } = { key: "", data: null };
-function grainField(W: number, H: number): F32{
+/* Grain is stored as bytes, not floats: at 3840x2160 a Float32 grain
+   field alone is 33 MB, and large exports must stay lean or the
+   browser corrupts canvas tiles under memory pressure. */
+export let grainCache: { key: string; data: Uint8Array | null } = { key: "", data: null };
+function grainField(W: number, H: number): Uint8Array{
   var key=[W,H,state.seed].join("|");
   if(grainCache.key===key) return grainCache.data!;
-  var data=new Float32Array(W*H), s=(state.seed*2654435761)>>>0;
+  var data=new Uint8Array(W*H), s=(state.seed*2654435761)>>>0;
   for(var i=0;i<data.length;i++){
     s^=s<<13; s^=s>>>17; s^=s<<5; s>>>=0;
-    data[i]=s/4294967296;
+    data[i]=s>>>24;
   }
   grainCache={ key:key, data:data };
   return data;
@@ -203,6 +218,9 @@ function boxBlur(data: F32, W: number, H: number, radius: number): F32{
 }
 function boxBlurAlpha(data: F32, W: number, H: number, radius: number): F32{
   if(radius<0.4) return data;
+  /* The sliding-window sum never recovers from a NaN: one bad sample
+     would smear black bars to the edge of the sheet. */
+  for(var n=0;n<data.length;n++) if(!Number.isFinite(data[n])) data[n]=0;
   var r=Math.max(1,Math.round(radius)), tmp=new Float32Array(data.length);
   var x,y,acc,count;
   for(y=0;y<H;y++){
@@ -442,27 +460,31 @@ function drawSource(W: number, H: number, scale: number): HTMLCanvasElement{
   return cv;
 }
 
-function toField(src: HTMLCanvasElement, W: number, H: number): { data: F32; keepColour: boolean }{
+function toField(src: HTMLCanvasElement, W: number, H: number): { alpha: F32; data: F32; keepColour: boolean }{
   var sctx=src.getContext("2d")!;
   var img=sctx.getImageData(0,0,W,H), d=img.data;
-  var out=new Float32Array(W*H*4);
-  var ink=hexToRgb($("inkColor").value);
   var keepColour = state.mode==="art" && $("keepColour").checked;
   var invert = state.mode==="art" && $("invertArt").checked;
+  var alpha=new Float32Array(W*H);
+  /* The full RGBA float field is only needed to preserve artwork
+     colour. Allocating it for text mode cost 133 MB at 3840x2160
+     and pushed large exports into canvas corruption. */
+  var out=keepColour ? new Float32Array(W*H*4) : new Float32Array(0);
   for(var i=0;i<W*H;i++){
     var r=d[i*4], g=d[i*4+1], b=d[i*4+2], a=d[i*4+3]/255;
     if(state.mode==="art" && !keepColour){
       var lum=(0.2126*r+0.7152*g+0.0722*b)/255;
       var mask=a*(invert?lum:1-lum);
       if(a<0.999 && !invert) mask=Math.max(mask, a*(1-lum*0.35));
-      out[i*4]=ink.r; out[i*4+1]=ink.g; out[i*4+2]=ink.b; out[i*4+3]=mask*255;
+      alpha[i]=mask;
     } else if(keepColour){
       out[i*4]=r*a; out[i*4+1]=g*a; out[i*4+2]=b*a; out[i*4+3]=a*255;
+      alpha[i]=a;
     } else {
-      out[i*4]=ink.r; out[i*4+1]=ink.g; out[i*4+2]=ink.b; out[i*4+3]=a*255;
+      alpha[i]=a;
     }
   }
-  return { data:out, keepColour:keepColour };
+  return { alpha:alpha, data:out, keepColour:keepColour };
 }
 
 /* ---------------- the print ----------------
@@ -490,9 +512,7 @@ function sourceField(W: number, H: number, scale: number): SourceField{
   }
   var src=drawSource(W,H,scale);
   var field=toField(src,W,H);
-  var alpha=new Float32Array(W*H);
-  for(var i=0;i<W*H;i++) alpha[i]=field.data[i*4+3]/255;
-  sourceCache={ key:key, alpha:alpha, data:field.data,
+  sourceCache={ key:key, alpha:field.alpha, data:field.data,
     keepColour:field.keepColour, glyph:state._glyph1080||72 };
   return sourceCache;
 }
@@ -559,6 +579,8 @@ export function render(W: number, H: number, comparing: boolean): HTMLCanvasElem
           var gw00=(1-gtx)*(1-gty), gw10=gtx*(1-gty), gw01=(1-gtx)*gty, gw11=gtx*gty;
           var sx=x+(fdx[gi]*gw00+fdx[gi+1]*gw10+fdx[gi+gw]*gw01+fdx[gi+gw+1]*gw11)*wobble;
           var sy=y+(fdy[gi]*gw00+fdy[gi+1]*gw10+fdy[gi+gw]*gw01+fdy[gi+gw+1]*gw11)*wobble;
+          if(!Number.isFinite(sx)) sx=x;
+          if(!Number.isFinite(sy)) sy=y;
           sx=Math.min(W-1.001,Math.max(0,sx)); sy=Math.min(H-1.001,Math.max(0,sy));
           var x0=Math.floor(sx), y0=Math.floor(sy), tx=sx-x0, ty=sy-y0;
           var i00=y0*W+x0, i10=i00+1, i01=i00+W, i11=i01+1;
@@ -637,7 +659,7 @@ export function render(W: number, H: number, comparing: boolean): HTMLCanvasElem
         var wearMask=clamp((0.56-mottle)/0.28,0,1);
         density*=1-wearK*wearMask*wearMask;
         /* tooth: dry pinholes where ink could not grip */
-        density*=1-tooth*0.9*Math.max(0,gr[idx2]-0.86)*3.2;
+        density*=1-tooth*0.9*Math.max(0,gr[idx2]/255-0.86)*3.2;
         var haloA=colourHalo?colourHalo[idx2]:a;
         var halo=Math.pow(Math.min(1,haloA*1.9),1.5)*0.38*(0.5+0.5*mottle)*haloScale;
         halo*=1-wearK*wearMask;
@@ -651,7 +673,7 @@ export function render(W: number, H: number, comparing: boolean): HTMLCanvasElem
         if(flat){
           paper=1-grungeMask*0.18;
         } else {
-          paper=0.962+blotch*grain*0.19+(gr[idx2]-0.5)*tooth*0.14+
+          paper=0.962+blotch*grain*0.19+(gr[idx2]/255-0.5)*tooth*0.14+
             fibre*fibrePaper*0.07-scratch*scratches*0.26+crease*creases*0.14;
           if(paperTex){
             var rel=paperTex.lum[idx2]/paperTex.mean;
@@ -659,8 +681,8 @@ export function render(W: number, H: number, comparing: boolean): HTMLCanvasElem
           }
           paper*=1-grungeMask*0.28;
           paper=clamp(paper,0.62,1.05);
-          if(gr[dustI1]>1-dustP1) paper-=0.288;
-          if(gr[dustI2]>1-dustP2) paper-=0.42;
+          if(gr[dustI1]/255>1-dustP1) paper-=0.288;
+          if(gr[dustI2]/255>1-dustP2) paper-=0.42;
         }
       }
 
@@ -672,6 +694,11 @@ export function render(W: number, H: number, comparing: boolean): HTMLCanvasElem
         b=Math.min(255,colourData[ci+2]/pa);
       } else { r=ink.r; g=ink.g; b=ink.b; }
 
+      /* A single non-finite alpha/paper value writes as pure black
+         in ImageData and tears into bars; never let one through. */
+      if(!Number.isFinite(alpha)) alpha=0;
+      if(!Number.isFinite(paper)) paper=1;
+      alpha=clamp(alpha,0,1);
       var o=idx2*4;
       if(transparent){
         od[o]=r; od[o+1]=g; od[o+2]=b; od[o+3]=alpha*255;
@@ -1034,8 +1061,9 @@ function generateSvgExport(ed: Dims): ExportResult{
   var previousBg=state.bgMode;
   state.bgMode="transparent";
   var cv!: HTMLCanvasElement;
+  clearRenderCaches();
   try{ cv=render(ed.w,ed.h,false); }
-  finally{ state.bgMode=previousBg; }
+  finally{ state.bgMode=previousBg; clearRenderCaches(); }
 
   /* trace at export resolution; only gigantic exports trace a reduced
      mask and scale the coordinates back up (the paths stay vector) */
@@ -1131,14 +1159,24 @@ export function generateExport(format?: string): Promise<ExportResult>{
   if(format==="svg"){
     return Promise.resolve(generateSvgExport(ed));
   }
+  clearRenderCaches();
   var cv=render(ed.w,ed.h,false);
+  clearRenderCaches();
   return new Promise(function(resolve){
-    if(format==="jpg"){
+    if(format==="jpg" && state.bgMode==="transparent"){
+      /* Only a transparent sheet needs flattening; copying an opaque
+         3840x2160 canvas for JPG wasted another full-size buffer. */
       var flat=document.createElement("canvas"); flat.width=cv.width; flat.height=cv.height;
       var fx=flat.getContext("2d")!;
       fx.fillStyle=$("bgColor").value; fx.fillRect(0,0,flat.width,flat.height);
       fx.drawImage(cv,0,0);
       flat.toBlob(function(blob){
+        resolve({ blob:blob, width:cv.width, height:cv.height, format:"jpg" });
+      },"image/jpeg",0.92);
+      return;
+    }
+    if(format==="jpg"){
+      cv.toBlob(function(blob){
         resolve({ blob:blob, width:cv.width, height:cv.height, format:"jpg" });
       },"image/jpeg",0.92);
       return;
