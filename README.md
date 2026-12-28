@@ -1,40 +1,73 @@
+![Inkbleed — print like a worn photocopy](docs/banner.svg)
+
 # Inkbleed
 
-A single-file browser tool that makes type and logos look like ink spreading
-into paper — a worn photocopy / stamped-print effect you can tune live and
-export as a PNG.
+**Yas's Ink Lab** — a browser tool that makes type and logos look like ink
+spreading into paper: a worn photocopy / stamped-print effect you tune live
+and export as PNG, JPG or true-vector SVG.
+
+The banner above is a real render from the tool's own effect pipeline
+(default Classic bleed preset, seed 4173).
 
 ## Features
 
-- Type text or use a logo as the artwork source
-- Ink-spread controls: softness, spread, and wobble
-- Ink and background colour controls, including hex input
-- Multiple font choices, including Arabic typefaces
-- Live preview while you adjust
-- PNG download of the finished artwork
-
-## Usage
-
-Open `index.html` in any modern browser. Type your text (or set up your
-logo), adjust the ink controls and colours until the spread looks right,
-then download the result as a PNG.
+- **Text source** — Markdown (`#` headings, `**bold**`, `*italic*`, `` `code` ``,
+  `-` lists, `Label | value` rows), three built-in examples, centered or
+  label+value layout, auto/LTR/RTL direction (Arabic included), alignment,
+  weight, size, line height, padding and letter spacing.
+- **Artwork source** — upload or drag in a logo/image (PNG, SVG, JPG, WebP),
+  scale it, keep its original colours or print it in the ink colour, and
+  invert light artwork on dark.
+- **Fonts** — 18 built-in typefaces (sans, display, serif, mono, hand and
+  Arabic) with search, plus uploading your own WOFF2/TTF/OTF font.
+- **Ink bleed effect** — softness and spread; wobble, wobble size and edge
+  roughness; fibre, tooth, paper grain, creases, wear, scratches and dust;
+  a finish-soften pass; five built-in presets (Light print, Classic bleed,
+  Heavy soak, Photocopy, Almost clean) plus your own presets saved in the
+  browser; seeded randomness with a new-seed button; hold-to-compare against
+  the original; reset effect / reset everything.
+- **Your textures** — upload paper and grunge textures, each with opacity
+  and scale controls, feeding the same print pipeline.
+- **Colour** — ink and background swatches, colour pickers and hex input;
+  paper, flat or transparent background.
+- **Canvas** — Post 4:5, Square, Story 9:16, Wide 16:9, A4 at 150/300 dpi,
+  or a custom size; fit/50%/100% preview zoom with pan; undo/redo
+  (buttons and Ctrl/Cmd+Z); dark/light theme.
+- **Export** — PNG, JPG, or SVG traced into editable vector paths (no
+  embedded raster), at 1×/1.5×/2×/3× scale, via download or copy-PNG to
+  the clipboard.
 
 ## Run locally
 
-No build step and no dependencies to install. Either open the file
-directly:
-
 ```bash
-open index.html
+npm install
+npm run dev
 ```
 
-or serve the folder with any static server, for example:
+Then open the URL Vite prints. Fonts load from Google Fonts, so an internet
+connection is needed for the full font list; everything else runs locally
+in the browser.
+
+## Build
 
 ```bash
-python3 -m http.server 8000
+npm run build   # typecheck (tsc --noEmit) + vite build into dist/
+npm run preview # serve the production build locally
 ```
 
-then visit `http://localhost:8000`.
+## Project structure
 
-Note: the tool loads fonts from Google Fonts, so an internet connection is
-needed for the full font list. Everything else runs locally in the browser.
+TypeScript + Vite, no framework. This is a faithful rewrite of the original
+single-file tool (kept at `original/index.html` for comparison): same look,
+same defaults, same control ids, same rendering maths.
+
+| File | Contents |
+| --- | --- |
+| `index.html` | Markup shell — every panel and control |
+| `src/style.css` | All styling (verbatim from the original) |
+| `src/types.ts` | Shared types |
+| `src/state.ts` | App state, examples/fonts/presets/swatches, helpers |
+| `src/effect.ts` | Rendering pipeline: seeded noise, Markdown layout, print composite, PNG/JPG/SVG export generation |
+| `src/ui.ts` | DOM wiring for every control, uploads, history, presets, boot |
+| `src/main.ts` | Entry point |
+| `docs/banner.svg` | README banner, rendered by the effect pipeline |
