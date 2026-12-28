@@ -13,6 +13,10 @@ import {
   $, DEFAULTS, DEFAULT_TEXT, EFFECT_IDS, EXAMPLES, FONTS,
   PRESETS, SWATCHES, canvasDims, num, effectiveDir, exportDims, state,
 } from "./state";
+import {
+  EMPTY_SESSION, noteLayoutChange, noteUserEdit, parseSession, toggleExample,
+  type ExampleSession,
+} from "./exampleSession";
 import createElement from "lucide/dist/esm/createElement.mjs";
 import Moon from "lucide/dist/esm/icons/moon.mjs";
 import Sun from "lucide/dist/esm/icons/sun.mjs";
@@ -57,6 +61,46 @@ export function initUi(): void {
     $("svgNote").hidden=state.exportFormat!=="svg";
     $("bgRow").classList.toggle("disabled",state.bgMode==="transparent");
   }
+
+  /* ---------------- example session ----------------
+     Poster / Spec / Block are previews: the user's text is stashed
+     before an example shows and restored exactly by clicking the
+     same example again. Persisted, so reloads lose nothing. */
+  const SESSION_STORE="inkbleed-example-session";
+  let session: ExampleSession={ ...EMPTY_SESSION };
+  function saveSession(): void{
+    try{ localStorage.setItem(SESSION_STORE,JSON.stringify(session)); }catch(e){}
+  }
+  function paintExampleButtons(): void{
+    document.querySelectorAll<HTMLElement>("[data-example]").forEach(function(btn){
+      var key=btn.getAttribute("data-example")!;
+      var active=session.activeExample===key;
+      btn.setAttribute("aria-pressed",active?"true":"false");
+      btn.title=active
+        ? "Showing example — click again to get your text back"
+        : btn.getAttribute("aria-label")+" — your text is kept";
+    });
+  }
+  function restoreSession(): void{
+    try{ session=parseSession(localStorage.getItem(SESSION_STORE)); }
+    catch(e){ session={ ...EMPTY_SESSION }; }
+    var active=session.activeExample ? EXAMPLES[session.activeExample] : null;
+    if(active){
+      $("textInput").value=active.text;
+      state.layout=active.layout; setSeg("layout",active.layout);
+    }else if(session.customText!==null){
+      $("textInput").value=session.customText;
+      if(session.customLayout){
+        state.layout=session.customLayout; setSeg("layout",session.customLayout);
+      }
+    }
+    paintExampleButtons();
+  }
+  $("textInput").addEventListener("input",function(){
+    session=noteUserEdit(session,$("textInput").value,state.layout,EXAMPLES);
+    saveSession();
+    paintExampleButtons();
+  });
 
   /* ---------------- controls wiring ---------------- */
   const PERCENT: string[] = ["artScale","spread","rough","fibre","tooth","grain","creases","wear","scratches","dust","soften",
@@ -113,19 +157,30 @@ export function initUi(): void {
       });
     });
   }
-  segWire("layout",function(v){ state.layout=v as Layout; });
+  segWire("layout",function(v){
+    state.layout=v as Layout;
+    session=noteLayoutChange(session,$("textInput").value,state.layout);
+    saveSession();
+  });
   segWire("align",function(v){ state.align=v as Align; });
   segWire("bgmode",function(v){ state.bgMode=v as BgMode; });
   segWire("format",function(v){ state.exportFormat=v as ExportFormat; });
 
   document.querySelectorAll<HTMLElement>("[data-example]").forEach(function(btn){
     btn.addEventListener("click",function(){
-      var ex=EXAMPLES[btn.getAttribute("data-example")!];
-      if(!ex) return;
-      $("textInput").value=ex.text;
-      state.layout=ex.layout; setSeg("layout",ex.layout);
+      var key=btn.getAttribute("data-example")!;
+      var result=toggleExample(session,key,$("textInput").value,state.layout,EXAMPLES);
+      if(!result) return;
+      pushHistory();
+      session=result.session;
+      $("textInput").value=result.text;
+      state.layout=result.layout; setSeg("layout",result.layout);
       setMode("text");
-      $("status").textContent="Example loaded — edit the Markdown, tune the bleed.";
+      saveSession();
+      paintExampleButtons();
+      $("status").textContent=result.restored
+        ? "Your text is back, exactly as you left it."
+        : "Example preview — your text is kept. Click the same example again to get it back.";
       requestRender();
       pushHistory();
     });
@@ -277,6 +332,9 @@ export function initUi(): void {
     state.bgMode="paper"; setSeg("bgmode","paper");
     state.exportFormat="png"; setSeg("format","png");
     $("textInput").value=DEFAULT_TEXT;
+    session={ ...session, activeExample:"poster" };
+    saveSession();
+    paintExampleButtons();
     $("fontSearch").value="";
     state.fontFamily=FONTS[0].family; state.fontName=FONTS[0].name;
     $("weightSelect").value="700";
@@ -636,6 +694,9 @@ export function initUi(): void {
     ensureFont().then(requestRender);
     requestRender();
     restoring=false;
+    session=noteUserEdit(session,$("textInput").value,state.layout,EXAMPLES);
+    saveSession();
+    paintExampleButtons();
     updateUndoButtons();
   }
   function undo(): void{
@@ -730,6 +791,7 @@ export function initUi(): void {
     }
     return Promise.resolve();
   }
+  restoreSession();
   renderFontList();
   if(document.fonts && document.fonts.ready) document.fonts.ready.then(function(){ state._fontEpoch=(state._fontEpoch||0)+1; requestRender(); });
   ensureFont().then(requestRender);

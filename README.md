@@ -12,7 +12,8 @@ Archivo ExtraBold, centered layout, seed 7953.
 ## Features
 
 - **Text source** — Markdown (`#` headings, `**bold**`, `*italic*`, `` `code` ``,
-  `-` lists, `Label | value` rows), three built-in examples, centered or
+  `-` lists, `Label | value` rows), three built-in examples (Poster, Spec, Block — previews that keep
+  your own text and restore it on a second click), centered or
   label+value layout, auto/LTR/RTL direction (Arabic included), alignment,
   weight, size, line height, padding and letter spacing.
 - **Artwork source** — upload or drag in a logo/image (PNG, SVG, JPG, WebP),
@@ -67,6 +68,7 @@ official Lucide icons, each paired with a visible text label.
 | `src/style.css` | shadcn/ui design tokens and component styles (vanilla CSS) |
 | `src/types.ts` | Shared types |
 | `src/state.ts` | App state, examples/fonts/presets/swatches, helpers |
+| `src/exampleSession.ts` | Non-destructive example previews: stash and restore user text |
 | `src/effect.ts` | Rendering pipeline: seeded noise, Markdown layout, print composite, PNG/JPG/SVG export generation |
 | `src/ui.ts` | DOM wiring for every control, uploads, history, presets, boot |
 | `src/main.ts` | Entry point |
